@@ -1,0 +1,234 @@
+-- Сценарії всередині справжнього KOReader; запускає tests/run_ko.sh
+local UIManager = require("ui/uimanager")
+local Event = require("ui/event")
+local Geom = require("ui/geometry")
+local Screen = require("device").screen
+local time = require("ui/time")
+local OUT, PHASE = os.getenv("WUJI_OUT"), os.getenv("WUJI_PHASE")
+local W, H = Screen:getWidth(), Screen:getHeight()
+
+local function log(...)
+    local f = io.open(OUT .. "/log.txt", "a")
+    f:write(PHASE .. ": " .. table.concat({ ... }, " ") .. "\n")
+    f:close()
+end
+local function check(name, ok, info) log(ok and "OK  " or "FAIL", name, tostring(info or "")) end
+local function shot(name) UIManager:forceRePaint() Screen:shot(OUT .. "/" .. PHASE .. "-" .. name .. ".png") end
+local function reader() return require("apps/reader/readerui").instance end
+local function fm() return require("apps/filemanager/filemanager").instance end
+local function top() local w = UIManager:getTopmostVisibleWidget() return w and (w.name or w.text or w.title) end
+local function doc() local r = reader() return r and r.document.file:match("[^/]+/[^/]+$") or "немає" end
+local function page() return reader():getCurrentPage() end
+local function tap(x, y)
+    UIManager:sendEvent(Event:new("Gesture", { ges = "tap", pos = Geom:new{ x = x, y = y, w = 0, h = 0 }, time = time.now() }))
+end
+local function finishChapter()
+    for _ = 1, reader().document:getPageCount() + 1 do reader():handleEvent(Event:new("GotoViewRel", 1)) end
+end
+
+-- Жоден кадр не має показати файловий менеджер
+local FileManager = require("apps/filemanager/filemanager")
+local paint = FileManager.paintTo
+FileManager.paintTo = function(self, ...) log("FAIL", "намальовано файли") return paint(self, ...) end
+
+local function app() return fm() and fm().wuji.app end
+local function route() return app() and app():current().name end
+local BAR = H - 20
+local first_size
+local function sleepShot(name)
+    local S = require("ui/screensaver")
+    S:setup() S:show()
+    check("сон: обкладинка", S.screensaver_type == "cover" and S.image ~= nil)
+    shot(name)
+    S:close()
+    check("після сну екран повернувся", top() == "ReaderUI" or top() == "wuji_app", top())
+end
+local function confirm(ok)
+    local box = UIManager:getTopmostVisibleWidget()
+    UIManager:close(box)
+    if ok then box.ok_callback() else box.cancel_callback() end
+end
+
+local phases = {
+    first = {
+        { 12, function() check("головна", top() == "wuji_app" and route() == "home", top()) shot("01-home-empty") tap(W * 0.38, H - 40) end },
+        { 12, function() check("дотик по панелі: каталог", route() == "catalog", route()) shot("02-catalog") app():turn(1) end },
+        { 10, function() check("друга сторінка", app():current().page == 2) shot("03-catalog2") app():go{ name = "catalog", page = 1, query = "небеса" } end },
+        { 8, function() shot("04-search") tap(W * 0.15, H * 0.25) end },
+        { 8, function() check("дотик по картці: книга", route() == "book", route()) shot("05-book-found")
+            app():go{ name = "book", slug = "ya-zapechatayu-nebesa" } end },
+        { 8, function() shot("06-book") app():go{ name = "chapters", slug = "ya-zapechatayu-nebesa", volume = 2 } end },
+        { 8, function() shot("07-chapters") check("розділи тому", app():current().pages == math.ceil(109 / 14) or app():current().pages > 5, app():current().pages)
+            app():back() app():back() check("назад", route() == "book", route()) app():back() check("назад до пошуку", route() == "catalog", route())
+            app():go{ name = "book", slug = "ya-zapechatayu-nebesa" } end },
+        { 4, function() app().on_read(app().loaded["book|ya-zapechatayu-nebesa"].value, 1) end },
+        { 12, function() check("розділ 1", doc():match("/00001.html$"), doc()) shot("08-reader") sleepShot("08-sleep") tap(W * 0.5, H * 0.02) end },
+        { 3, function() check("меню KOReader не відкривається", top() == "ReaderUI", top()) check("дотик угорі гортає", page() == 2, page()) tap(W * 0.5, BAR) end },
+        { 3, function() check("рядок унизу не гортає", page() == 2, page()) first_size = reader().document:getPageCount() tap(W - 30, BAR) end },
+        { 3, function() check("Aa", top() == "wuji_panel", top()) shot("09-settings")
+            local area = UIManager:getTopmostVisibleWidget().box_area tap(area.x + area.w - 60, area.y + 60) end },
+        { 3, function() check("більший шрифт", require("wuji_store").reader().size == 23, require("wuji_store").reader().size) shot("10-bigger") tap(W * 0.2, H * 0.2) end },
+        { 3, function() check("дотик повз закриває", top() == "ReaderUI", top()) finishChapter() end },
+        { 12, function() check("розділ 2 після кінця", doc():match("/00002.html$"), doc())
+            check("той самий розмір", reader().document.configurable.font_size == 23, reader().document.configurable.font_size) shot("11-next") tap(W * 0.05, H * 0.5) end },
+        { 12, function() check("назад з початку: кінець розділу 1", doc():match("/00001.html$") and page() == reader().document:getPageCount(), doc() .. " " .. page()) tap(W * 0.13, BAR) end },
+        { 8, function() check("список розділів", route() == "chapters" and not reader(), route()) shot("12-current") app():back() end },
+        { 4, function() check("назад до читання", doc():match("/00001.html$"), doc()) reader():onHome() end },
+        { 5, function() check("звідти на головну", route() == "home", route()) shot("13-home") app():tab("reading") end },
+        { 5, function() shot("14-reading") check("у «Читаю» одна книга", #require("wuji_store").list() == 1) app():tab("profile") end },
+        { 3, function() shot("15-profile") tap(W - 170, 70) end },
+        { 3, function() check("світло з будь-якого екрана", top() == "wuji_panel", top()) shot("16-light")
+            local area = UIManager:getTopmostVisibleWidget().box_area tap(area.x + area.w - 60, area.y + 70) end },
+        { 3, function() check("темна тема", Screen.night_mode == true and G_reader_settings:isTrue("night_mode")) shot("17-dark-panel") tap(20, H / 2)
+            local power = require("device"):getPowerDevice() power:setIntensity(5) check("світло змінюється", power:frontlightIntensity() == 5) end },
+        { 2, function() app():tab("home") end },
+        { 5, function() shot("18-dark-home") sleepShot("18-dark-sleep") app().on_read(require("wuji_store").last(), 2) end },
+        { 8, function() reader():handleEvent(Event:new("GotoViewRel", 1)) end },
+        { 2, function() check("тема лишилась у читанні", Screen.night_mode == true) shot("19-dark-reader") tap(W - 30, BAR) end },
+        { 3, function() shot("20-dark-aa") tap(W * 0.2, H * 0.1) end },
+        { 2, function() check("сторінка 2", page() == 2, page()) reader():onClose() UIManager:quit(0) end },
+    },
+    resume = {
+        { 6, function() check("одразу останній розділ", doc():match("/00002.html$"), doc()) check("та сама сторінка", page() == 2, page()) check("тема після перезапуску", Screen.night_mode == true)
+            check("нічого поверх", top() == "ReaderUI", top()) tap(30, BAR) end },
+        { 8, function() check("стрілка веде до книги", route() == "book", route()) shot("book") app():tab("home") app():onClose() end },
+        { 3, function() shot("exit") check("питає про вихід", top() == "Вийти з ВуЧи?", top()) UIManager:quit(0) end },
+    },
+    missing = {
+        { 0.6, function() check("файл зник: спершу головна", top() == "wuji_app" and not reader(), top()) end },
+        { 14, function() check("і сама відкриває останній розділ", doc():match("/00002.html$"), doc()) UIManager:quit(0) end },
+    },
+    offline = {
+        { 5, function() check("без мережі: одразу завантажений розділ", doc():match("/00002.html$"), doc()) reader():onHome() end },
+        { 4, function() app():tab("home") end },
+        { 3, function() check("без мережі: збережена головна", route() == "home" and app().loaded.fresh.value ~= nil) shot("home") app():go{ name = "catalog", page = 5 } end },
+        { 4, function() shot("catalog") check("без мережі: пояснення", route() == "catalog") app():go{ name = "book", slug = "ya-zapechatayu-nebesa" } end },
+        { 4, function() shot("book") UIManager:quit(0) end },
+    },
+}
+
+local function store() return require("wuji_store") end
+local function online(on)
+    local N = require("ui/network/manager")
+    N.isConnected = function() return on end
+    N.isOnline = N.isConnected
+end
+local EMAIL, PASSWORD = os.getenv("WUJI_EMAIL"), os.getenv("WUJI_PASSWORD")
+local login_dialog
+phases.login = {
+    { 6, function() check("головна без входу", route() == "home", route()) app():go{ name = "book", slug = "knyha-a" } end },
+    { 4, function() app().on_read(app().loaded["book|knyha-a"].value, 2) end },
+    { 8, function() check("розділ 2 без входу", doc() == "knyha-a/00002.html", doc()) check("у черзі", store().get("knyha-a").pending == 2) reader():onHome() end },
+    { 5, function() app():tab("profile") end },
+    { 3, function() shot("1-profile") G_reader_settings:makeTrue("virtual_keyboard_enabled") app():askLogin()
+        for _, w in ipairs(UIManager._window_stack) do if w.widget.input_fields then login_dialog = w.widget end end end },
+    { 3, function() shot("2-dialog") check("латиниця для пошти", G_reader_settings:readSetting("keyboard_layout") == "en")
+        local d = login_dialog d.input_fields[1]:setText(EMAIL) d.input_fields[2]:setText("хибний") UIManager:forceRePaint() d.buttons[1][2].callback()
+        check("розкладку повернуто", G_reader_settings:readSetting("keyboard_layout") ~= "en") end },
+    { 6, function() shot("3-wrong") check("хибний пароль: пояснення", store().account() == nil and top() ~= "wuji_app", top()) UIManager:close(UIManager:getTopmostVisibleWidget()) app():login(EMAIL, PASSWORD) end },
+    { 6, function() shot("3-ask") check("питає про старий прогрес", store().account() == nil and top():find("Книга А: розділ 2") ~= nil, top()) confirm(true) end },
+    { 10, function() local a = store().account() check("вхід", a and a.pulled, a and a.name) shot("4-in")
+        check("пароля у файлі немає", not io.open(store().settings.file):read("*a"):find(PASSWORD, 1, true))
+        check("із сайту взято більший номер", store().get("knyha-a").number == tonumber(os.getenv("WUJI_SITE")), store().get("knyha-a").number)
+        check("черга порожня", #store().pending() == 0) app():go{ name = "book", slug = "knyha-b" } end },
+    { 4, function() shot("5-book") app():toggleBookmark(app().loaded["book|knyha-b"].value, true) end },
+    { 5, function() check("закладку додано", store().isBookmarked("knyha-b") ~= nil) shot("6-marked") app():tab("reading") end },
+    { 3, function() shot("7-reading") app():go({ name = "reading", page = 1, tab = "bookmarks" }, true) end },
+    { 3, function() shot("8-bookmarks") UIManager:quit(0) end },
+}
+phases.launch = {
+    { 14, function() check("запуск сам відкрив розділ із сайту", doc() == ("knyha-a/%05d.html"):format(os.getenv("WUJI_SITE")), doc()) finishChapter() end },
+    { 10, function() check("наступний розділ", doc() == ("knyha-a/%05d.html"):format(os.getenv("WUJI_SITE") + 1), doc()) check("відправлено", #store().pending() == 0)
+        require("wuji_reader") reader().wuji:openChapter("knyha-a", 5) end },
+    { 10, function() check("перечитування старого", doc() == "knyha-a/00005.html", doc()) check("старий номер не в черзі", #store().pending() == 0) reader():onClose() UIManager:quit(0) end },
+}
+phases.jump = {
+    { 0.7, function() check("спершу своє", doc() == "knyha-a/00005.html", doc()) end },
+    { 10, function() check("перейшла на книгу із сайту", doc() == "knyha-b/00007.html", doc()) shot("1-jumped")
+        os.execute('WUJI_BETWEEN=1 python3 -I "$WUJI_TESTS/site_steps.py" read20') UIManager:broadcastEvent(Event:new("Resume")) end },
+    { 16, function() check("після сну теж", doc() == "knyha-a/00020.html", doc()) end },
+    { 6, function() online(false) finishChapter() end },
+    { 8, function() check("офлайн: наступний розділ", doc() == "knyha-a/00021.html", doc()) check("чекає на мережу", store().get("knyha-a").pending == 21) reader():onClose() UIManager:quit(0) end },
+}
+local was
+local D = function() return require("wuji_download") end
+local API = function() return require("wuji_api") end
+phases.dark = {
+    { 9, function() UIManager:broadcastEvent(Event:new("SetNightMode", true)) sleepShot("sleep") UIManager:quit(0) end },
+}
+-- Лише останні зміни, на справжньому сайті (без входу)
+phases.quick = {
+    { 9, function() app():go{ name = "book", slug = "ya-zapechatayu-nebesa" } end },
+    { 5, function() app().on_read(app().loaded["book|ya-zapechatayu-nebesa"].value, 1) end },
+    { 7, function() reader():handleEvent(Event:new("GotoViewRel", 2)) sleepShot("sleep") tap(W - 30, BAR) end },
+    { 1, function() local panel = UIManager:getTopmostVisibleWidget() check("Aa", panel.name == "wuji_panel") shot("panel")
+        local area, power = panel.box_area, require("device"):getPowerDevice()
+        local before = power:frontlightIntensity()
+        tap(area.x + area.w - 60, area.y + area.h - W * 101 / 632) check("плюс світла", power:frontlightIntensity() == before + 1, power:frontlightIntensity())
+        for _ = 1, 9 do UIManager:forceRePaint() tap(area.x + area.w - 60, area.y + W * 101 / 632) end end },
+    { 2, function() local m = reader().document.configurable.h_page_margins check("найбільші поля", m[1] == 130, m[1]) shot("margins") tap(20, 200) end },
+    { 1, function() was = page() tap(W * 0.13, BAR) end },
+    { 4, function() check("список розділів", route() == "chapters") app():back() end },
+    { 4, function() check("назад до читання, та сама сторінка", reader() ~= nil and page() == was, doc()) reader():onHome() end },
+    { 3, function() API().toc("ya-zapechatayu-nebesa", true) local path = API().chapterPath("ya-zapechatayu-nebesa", 3)
+        local f = io.open(path) local body = f:read("*a") f:close() f = io.open(path, "w") f:write((body:gsub("(wuji %w+) %S+", "%1 2020-01-01T00:00:00.000Z"))) f:close()
+        app().on_read(store().get("ya-zapechatayu-nebesa"), 1) end },
+    { 9, function() local f = io.open(API().chapterPath("ya-zapechatayu-nebesa", 3)) check("змінений наступний розділ перекачано", not f:read("*a"):find("2020-01-01", 1, true)) f:close() reader():onHome() end },
+    { 3, function() app():tab("profile") app():askLogin("a@b.test", "помилка") end },
+    { 1, function() shot("login") UIManager:quit(0) end },
+}
+phases.wipe = {
+    { 6, function() app():go{ name = "book", slug = "knyha-b" } end },
+    { 4, function() app().on_read(app().loaded["book|knyha-b"].value, 29) end },
+    { 8, function() check("тестове читання", doc() == "knyha-b/00029.html" and store().get("knyha-b").pending == 29) reader():onHome() end },
+    { 4, function() app():tab("profile") shot("1-profile") app():login(EMAIL, PASSWORD) end },
+    { 8, function() confirm(false) end },
+    { 10, function() check("вхід без тестового прогресу", store().account() ~= nil and store().get("knyha-b") == nil and #store().pending() == 0) check("прогрес із сайту є", store().get("knyha-a") ~= nil) app():tab("reading") end },
+    { 3, function() shot("2-reading") app():askForget(store().get("knyha-a")) end },
+    { 2, function() shot("3-forget") confirm(true) end },
+    { 6, function() check("прогрес книги видалено", store().get("knyha-a") == nil and store().lastRead() == nil) UIManager:quit(0) end },
+}
+phases.download = {
+    { 6, function() app():go{ name = "book", slug = "knyha-b" } end },
+    { 4, function() app():askDownload(app().loaded["book|knyha-b"].value, 1) end },
+    { 2, function() shot("1-choice") UIManager:close(UIManager:getTopmostVisibleWidget()) D().start(app().loaded["book|knyha-b"].value, 1, 30) D().stop() end },
+    { 2, function() local done = D().status("knyha-b") check("перервано, завдання лишилось", done ~= nil and API().countChapters("knyha-b") < 30, done) app():refresh() shot("2-waiting") D().resume() end },
+    { 14, function() check("усі 30 завантажено", API().countChapters("knyha-b") == 30, API().countChapters("knyha-b")) check("завдання закрито", D().task() == nil) shot("3-done")
+        check("цілі", API().chapterState("knyha-b", 30) == "ok", API().chapterState("knyha-b", 30))
+        os.execute('python3 -I "$WUJI_TESTS/site_steps.py" edit') API().toc("knyha-b") check("зміну на сайті видно", API().chapterState("knyha-b", 9) == "old", API().chapterState("knyha-b", 9))
+        app().on_read(app().loaded["book|knyha-b"].value, 9) end },
+    { 8, function() local f = io.open(API().chapterPath("knyha-b", 9)) check("оновлено перед читанням", f:read("*a"):find("Виправлена назва", 1, true) ~= nil) f:close() reader():onHome() end },
+    { 4, function() online(false) app().on_read(store().get("knyha-b"), 25) end },
+    { 6, function() check("без мережі відкрив 25", doc() == "knyha-b/00025.html", doc())
+        os.rename(API().chapterPath("knyha-b", 3), API().chapterPath("knyha-b", 4)) check("чужий файл під цим номером не відкриється", not API().hasChapter("knyha-b", 4)) reader():onHome() end },
+    { 4, function() API().removeChapters("knyha-b") check("видалено", API().countChapters("knyha-b") == 0) check("прогрес лишився", store().get("knyha-b").number == 25) UIManager:quit(0) end },
+}
+phases.back = {
+    { 10, function() check("лишилась на своєму", doc() == "knyha-a/00021.html", doc()) check("черга відправлена", #store().pending() == 0)
+        local a = store().account() a.token = "зіпсований" store().setAccount(a) reader():onClose() UIManager:quit(0) end },
+}
+phases.expired = {
+    { 8, function() check("читання триває", doc() == "knyha-a/00021.html", doc()) check("вхід недійсний", store().account().expired == true) check("нічого поверх", top() == "ReaderUI", top()) reader():onHome() end },
+    { 4, function() app():tab("profile") end },
+    { 3, function() shot("1-again") app():login(EMAIL, PASSWORD) end },
+    { 10, function() check("увійшла знову без запитань", not store().account().expired) app():go{ name = "book", slug = "knyha-b" } end },
+    { 4, function() app():toggleBookmark(app().loaded["book|knyha-b"].value, false) end },
+    { 5, function() check("закладку прибрано", store().isBookmarked("knyha-b") == nil) app():askLogout() end },
+    { 2, function() shot("2-logout") store().logout() check("вихід", store().account() == nil and store().get("knyha-a").number == 21) UIManager:quit(0) end },
+}
+if PHASE == "offline" then
+    local N = require("ui/network/manager")
+    N.isConnected = function() return false end
+    N.isOnline = function() return false end
+end
+local steps, i = phases[PHASE], 0
+local function run()
+    i = i + 1
+    if not steps[i] then return end
+    UIManager:scheduleIn(steps[i][1], function()
+        local ok, err = xpcall(steps[i][2], debug.traceback)
+        if not ok then log("FAIL", err) UIManager:quit(1) return end
+        run()
+    end)
+end
+run()
