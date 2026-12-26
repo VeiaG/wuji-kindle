@@ -1,0 +1,39 @@
+name: Збірка для релізу
+
+on:
+  release:
+    types: [published]
+  # Ручний запуск лише перевіряє збірку, реліз не чіпає
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Зібрати
+        run: python3 build.py
+      - name: Перевірити
+        run: python3 tests/test_build.py
+      - name: Додати архів до релізу
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/wuji-kindle.zip --clobber
+      - name: Зберегти архів перевірки
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: wuji-kindle
+          path: dist/wuji-kindle.zip
+          retention-days: 3

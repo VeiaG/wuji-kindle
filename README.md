@@ -25,17 +25,9 @@
 
 Окремо встановлювати KOReader не треба, рушій уже всередині. Проте перевірено лише на Kindle, де KOReader теж стоїть.
 
-### 2. Збірка
+### 2. Архів
 
-Потрібен Python 3 та інтернет. Скрипт сам завантажить офіційний реліз KOReader і звірить його контрольну суму.
-
-```sh
-git clone https://github.com/VeiaG/wuji-kindle.git
-cd wuji-kindle
-python3 build.py
-```
-
-Результат: `dist/wuji-kindle.zip`.
+Завантаж `wuji-kindle.zip` з останнього релізу на сторінці [Releases](https://github.com/VeiaG/wuji-kindle/releases).
 
 ### 3. Копіювання на Kindle
 
@@ -49,12 +41,24 @@ python3 build.py
 
 ## Оновлення
 
-Збери нову версію й скопіюй її поверх старої. **Не видаляй `wuji/settings` і `wuji/wuji`**: там вхід, прогрес і
+Завантаж новий архів і скопіюй файли поверх старої. **Не видаляй `wuji/settings` і `wuji/wuji`**: там вхід, прогрес і
 завантажені розділи. Після копіювання перевір, що файли справді замінилися: через MTP старі іноді лишаються.
 
 ## Видалення
 
 Видали з Kindle папку `wuji` і файл `documents/vuchy.sh`. Разом із папкою зникнуть і завантажені розділи.
+
+## Збірка з коду
+
+Потрібен Python 3 та інтернет. Скрипт сам завантажить офіційний реліз KOReader і звірить його контрольну суму.
+
+```sh
+git clone https://github.com/VeiaG/wuji-kindle.git
+cd wuji-kindle
+python3 build.py
+```
+
+Результат: `dist/wuji-kindle.zip`. Для релізів архів збирає GitHub Actions і сам додає його до релізу.
 
 ## Приватність
 
