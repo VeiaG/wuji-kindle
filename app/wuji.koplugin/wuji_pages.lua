@@ -189,7 +189,7 @@ function Pages.profile(app)
     local function add(widget, gap) table.insert(col, widget) table.insert(col, UI.gap(gap)) end
     if not account then
         add(UI.box("Увійди, щоб розділ, на якому ти зупинився, і закладки були спільні із сайтом. Без входу читати теж можна.", "regular", 17, CW), 24)
-        add(UI.button("Увійти", CW, u(54), function() app:askLogin() end), 12)
+        add(UI.button("Увійти", CW, u(54), function() app:linkDevice() end), 12)
         if #Store.list() > 0 then add(UI.button("Стерти прогрес на цьому Kindle", CW, u(54), function() app:askForgetAll() end, true), 12) end
     else
         add(UI.text(account.name, "bold", 20, CW), 6)
@@ -204,7 +204,7 @@ function Pages.profile(app)
         end
         add(UI.box(state, "regular", 17, CW), 24)
         if account.expired then
-            add(UI.button("Увійти знову", CW, u(54), function() app:askLogin() end), 12)
+            add(UI.button("Увійти знову", CW, u(54), function() app:linkDevice() end), 12)
         else
             add(UI.button("Синхронізувати зараз", CW, u(54), function() app:syncNow() end), 12)
         end
@@ -217,6 +217,24 @@ end
 local function topBar(app, title)
     return UI.split(UI.row{ UI.tap(UI.center(UI.icon("back", 28), u(44), u(46)), function() app:back() end), UI.space(8), UI.text(title or "", "bold", 17, CW - u(120)) },
         UI.tap(UI.right(UI.icon("light", 26), u(56), u(46)), function() app:showPanel() end), CW, u(46))
+end
+
+function Pages.link(app, route)
+    local col = UI.column{ topBar(app), UI.gap(4), UI.text("Вхід у ВуЧи", "display", 24), UI.gap(14) }
+    local function add(widget, gap) table.insert(col, widget) table.insert(col, UI.gap(gap)) end
+    local device = route.device
+    if device then
+        add(UI.box("Наведи камеру телефона на QR-код або відкрий " .. device.address .. " і введи код:", "regular", 17, CW), 18)
+        add(UI.center(UI.text(device.code, "display", 40), CW, u(56)), 14)
+        local qr = UI.qr(device.link, u(300))
+        if qr then add(UI.center(qr, CW, u(300)), 18) end
+        add(UI.box("Після підтвердження Kindle увійде сам за кілька секунд.", "regular", 15, CW, nil, { align = "center" }), 24)
+    else
+        add(UI.box(route.err or "Отримую код…", "regular", 17, CW), 24)
+        if route.err then add(UI.button("Отримати новий код", CW, u(54), function() app:linkDevice() end), 12) end
+    end
+    add(UI.button("Увійти паролем", CW, u(54), function() app:tab("profile") app:askLogin() end, true), 0)
+    return col
 end
 
 -- Томи книги; без томів уся книга одним списком

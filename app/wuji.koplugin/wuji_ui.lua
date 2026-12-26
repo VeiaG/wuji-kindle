@@ -54,6 +54,22 @@ function UI.icon(name, size, white)
     return IconWidget:new{ icon = "wuji_" .. name .. (white and "_w" or ""), width = u(size), height = u(size), alpha = true }
 end
 
+-- QR із білим полем навколо; у темній темі не інвертується, інакше не всі камери його прочитають
+function UI.qr(str, size)
+    local ok, grid = require("ffi/qrencode").qrcode(str)
+    if not ok then return end
+    local cell = math.floor(size / (#grid + 8))
+    local side = cell * (#grid + 8)
+    local bb = Blitbuffer.new(side, side)
+    bb:fill(WHITE)
+    for x, column in ipairs(grid) do
+        for y, value in ipairs(column) do
+            if value > 0 then bb:paintRect((x + 3) * cell, (y + 3) * cell, cell, cell, BLACK) end
+        end
+    end
+    return require("ui/widget/imagewidget"):new{ image = bb, width = side, height = side, original_in_nightmode = true }
+end
+
 function UI.gap(n) return VerticalSpan:new{ width = u(n) } end
 function UI.space(n) return HorizontalSpan:new{ width = u(n) } end
 function UI.line(width, thick) return LineWidget:new{ background = thick and BLACK or Blitbuffer.COLOR_GRAY, dimen = Geom:new{ w = width, h = thick and u(2) or 1 } } end

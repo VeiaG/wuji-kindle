@@ -216,6 +216,49 @@ function App:refresh()
     if not self.closed then self:render("ui") end
 end
 
+-- Вхід за кодом: екран із QR, поки людина підтверджує вхід на телефоні
+function App:linkDevice()
+    NetworkMgr:runWhenOnline(function()
+        if self.closed then return end
+        local route = { name = "link" }
+        self:go(route, self:current().name == "link")
+        Sync.deviceStart(function(device, err)
+            if self.closed or route ~= self:current() then return end
+            route.device, route.err = device, not device and err or nil
+            self:render("full")
+            if device then
+                route.deadline = os.time() + device.ttl
+                self:waitLink(route)
+            end
+        end)
+    end)
+end
+
+function App:waitLink(route)
+    UIManager:scheduleIn(route.device.interval, function()
+        if self.closed or route ~= self:current() then return end
+        local function fail(text)
+            route.device, route.err = nil, text
+            self:render("full")
+        end
+        if os.time() >= route.deadline then fail("Код більше не діє.") return end
+        if not NetworkMgr:isConnected() then self:waitLink(route) return end
+        Sync.deviceCheck(route.device.secret, function(account, status)
+            if self.closed then return end
+            -- Токен видається один раз, тож приймаємо його, навіть якщо з екрана вже пішли
+            if account then
+                if route == self:current() then self:tab("profile") end
+                self:entered(account)
+                return
+            end
+            if route ~= self:current() then return end
+            if status == "denied" then fail("Вхід відхилено на сайті.")
+            elseif status == "expired" then fail("Код більше не діє.")
+            else self:waitLink(route) end
+        end)
+    end)
+end
+
 -- email, password: повернулись після помилки, набране лишається
 function App:askLogin(email, password)
     -- Пошту й пароль набирають латиницею; потім повертаємо звичну розкладку
@@ -259,27 +302,31 @@ function App:login(email, password)
             end })
             return
         end
-        local function enter()
-            local loading = notice("Завантажую прогрес…")
-            Sync.enter(account, function(synced)
-                UIManager:close(loading)
-                if not synced then notice("Вхід виконано, але прогрес поки не завантажився.") end
-                self:refresh()
-            end)
-        end
-        local waiting = Store.pending()
-        if Store.account() or #waiting == 0 then enter() return end
-        -- Прочитане до входу без дозволу в акаунт не йде
-        local lines = {}
-        for i = 1, math.min(#waiting, 6) do lines[i] = "• " .. Store.get(waiting[i].slug).title .. ": розділ " .. waiting[i].number end
-        if #waiting > 6 then lines[7] = "• та ще " .. #waiting - 6 end
-        UIManager:show(ConfirmBox:new{
-            text = "На цьому Kindle вже є прогрес:\n\n" .. table.concat(lines, "\n") .. "\n\nДодати його в акаунт чи стерти?",
-            dismissable = false,
-            ok_text = "Додати", ok_callback = enter,
-            cancel_text = "Стерти", cancel_callback = function() Store.forgetAll() enter() end,
-        })
+        self:entered(account)
     end)
+end
+
+function App:entered(account)
+    local function enter()
+        local loading = notice("Завантажую прогрес…")
+        Sync.enter(account, function(synced)
+            UIManager:close(loading)
+            if not synced then notice("Вхід виконано, але прогрес поки не завантажився.") end
+            self:refresh()
+        end)
+    end
+    local waiting = Store.pending()
+    if Store.account() or #waiting == 0 then enter() return end
+    -- Прочитане до входу без дозволу в акаунт не йде
+    local lines = {}
+    for i = 1, math.min(#waiting, 6) do lines[i] = "• " .. Store.get(waiting[i].slug).title .. ": розділ " .. waiting[i].number end
+    if #waiting > 6 then lines[7] = "• та ще " .. #waiting - 6 end
+    UIManager:show(ConfirmBox:new{
+        text = "На цьому Kindle вже є прогрес:\n\n" .. table.concat(lines, "\n") .. "\n\nДодати його в акаунт чи стерти?",
+        dismissable = false,
+        ok_text = "Додати", ok_callback = enter,
+        cancel_text = "Стерти", cancel_callback = function() Store.forgetAll() enter() end,
+    })
 end
 
 function App:askForget(book)

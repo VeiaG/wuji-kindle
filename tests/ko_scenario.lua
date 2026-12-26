@@ -177,6 +177,15 @@ phases.quick = {
     { 3, function() app():tab("profile") app():askLogin("a@b.test", "помилка") end },
     { 1, function() shot("login") UIManager:quit(0) end },
 }
+-- Вхід за кодом, сервер tests/fake_device.py
+phases.code = {
+    { 5, function() app():tab("profile") app():linkDevice() end },
+    { 3, function() check("код недоступний: пояснення", route() == "link" and app():current().err ~= nil, app():current().err) shot("1-error") app():linkDevice() end },
+    { 3, function() check("код на екрані", app():current().device and app():current().device.code == "0042-0002") check("один екран входу", #app().stack == 2, #app().stack) shot("2-code") end },
+    { 11, function() check("відхилено", app():current().err == "Вхід відхилено на сайті.", app():current().err) check("не ввійшла", store().account() == nil) app():linkDevice() end },
+    { 5, function() Screen:toggleNightMode() app():render("full") shot("3-dark") Screen:toggleNightMode() end },
+    { 12, function() check("увійшла сама", store().account() ~= nil and store().account().token == "token-3") check("профіль", route() == "profile", route()) shot("4-in") UIManager:quit(0) end },
+}
 phases.wipe = {
     { 6, function() app():go{ name = "book", slug = "knyha-b" } end },
     { 4, function() app().on_read(app().loaded["book|knyha-b"].value, 29) end },

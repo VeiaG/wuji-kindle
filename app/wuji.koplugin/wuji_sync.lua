@@ -117,6 +117,22 @@ function Sync.login(email, password, done)
     end)
 end
 
+-- done(код) або done(nil, причина)
+function Sync.deviceStart(done)
+    background(function()
+        local device, err = Api.deviceStart()
+        return { device = device, err = err }
+    end, function(result) done(result and result.device, result and result.err or "Не вдалося отримати код.") end)
+end
+
+-- done(акаунт) або done(nil, "wait" | "denied" | "expired")
+function Sync.deviceCheck(secret, done)
+    background(function()
+        local account, status = Api.deviceToken(secret)
+        return { account = account, status = status }
+    end, function(result) done(result and result.account, result and result.status or "wait") end)
+end
+
 function Sync.enter(account, done)
     local old = Store.account()
     if old and old.id ~= account.id then Store.logout() end

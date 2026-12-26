@@ -236,6 +236,30 @@ function Api.login(email, password)
     return nil, first and str(first.message) or "Сайт відповів помилкою " .. code .. "."
 end
 
+-- Вхід за кодом: сайт дає короткий код для людини й секрет, за яким пристрій потім забирає токен
+function Api.deviceStart()
+    local code, data = call("POST", "/api/users/device/start", nil, { client_name = "ВуЧи на Kindle" })
+    if not code then return nil, "Немає зв'язку із сайтом." end
+    local link, short = str(data.verification_uri_complete), str(data.verification_uri)
+    if code ~= 200 or not str(data.device_code) or not str(data.user_code) or not short or not link or not link:match("^https?://") then
+        return nil, "Сайт зараз не дає код для входу. Спробуй згодом або увійди паролем."
+    end
+    return { secret = data.device_code, code = data.user_code, link = link, address = short:gsub("^https?://", ""),
+        ttl = tonumber(data.expires_in) or 600, interval = math.max(3, tonumber(data.interval) or 5) }
+end
+
+-- Акаунт або nil, "wait" | "denied" | "expired". Збій мережі чи сервера не скасовує очікування
+function Api.deviceToken(secret)
+    local code, data = call("POST", "/api/users/device/token", nil, { device_code = secret })
+    if code == 200 then
+        local account = toAccount(data, data.token)
+        return account, not account and "expired" or nil
+    end
+    if data.error == "access_denied" then return nil, "denied" end
+    if data.error == "expired_token" or data.error == "invalid_request" then return nil, "expired" end
+    return nil, "wait"
+end
+
 -- "ok" | "auth" (токен недійсний) | "net"; далі час сервера й новий токен, якщо старий скоро скінчиться
 function Api.session(token)
     local code, data, now = call("GET", "/api/users/me", nil, nil, token)
