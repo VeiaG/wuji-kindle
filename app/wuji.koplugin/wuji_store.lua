@@ -126,6 +126,15 @@ function Store.isBookmarked(slug)
     for i, book in ipairs(Store.bookmarks()) do if book.slug == slug then return i end end
 end
 
-function Store.reader() return settings:readSetting("reader", { size = 22, margin = 2, serif = true }) end
+-- margin, line, weight — номери рівнів із wuji_panel
+function Store.reader()
+    local set = settings:readSetting("reader", {})
+    if not set.font then set.font = set.serif == false and "sans" or "serif" end -- до 0.3.0 було лише serif
+    set.serif = nil
+    for key, value in pairs{ size = 22, margin = 2, line = 3, weight = 1, align = "justify" } do
+        if set[key] == nil then set[key] = value end
+    end
+    return set
+end
 
 return Store

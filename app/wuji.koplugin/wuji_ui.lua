@@ -30,7 +30,8 @@ local u = UI.u
 UI.PAD = u(24)
 UI.CW = UI.W - 2 * UI.PAD -- ширина вмісту
 
-local FACES = { regular = "Onest-Regular.ttf", bold = "Onest-Bold.ttf", display = "Unbounded-ExtraBold.ttf" }
+local FACES = { regular = "Onest-Regular.ttf", bold = "Onest-Bold.ttf", display = "Unbounded-ExtraBold.ttf",
+    reader_sans = "noto/NotoSans-Regular.ttf", reader_serif = "noto/NotoSerif-Regular.ttf", reader_mono = "droid/DroidSansMono.ttf" }
 function UI.face(kind, size)
     return Font:getFace(FACES[kind], u(size) * 1000 / Screen:scaleBySize(1000))
 end

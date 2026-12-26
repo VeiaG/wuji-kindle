@@ -22,6 +22,12 @@ local function page() return reader():getCurrentPage() end
 local function tap(x, y)
     UIManager:sendEvent(Event:new("Gesture", { ges = "tap", pos = Geom:new{ x = x, y = y, w = 0, h = 0 }, time = time.now() }))
 end
+-- Дотик по кнопці віконця «Aa» за назвою
+local function press(name)
+    UIManager:forceRePaint()
+    local d = UIManager:getTopmostVisibleWidget().controls[name].dimen
+    tap(d.x + d.w / 2, d.y + d.h / 2)
+end
 local function finishChapter()
     for _ = 1, reader().document:getPageCount() + 1 do reader():handleEvent(Event:new("GotoViewRel", 1)) end
 end
@@ -66,7 +72,7 @@ local phases = {
         { 3, function() check("меню KOReader не відкривається", top() == "ReaderUI", top()) check("дотик угорі гортає", page() == 2, page()) tap(W * 0.5, BAR) end },
         { 3, function() check("рядок унизу не гортає", page() == 2, page()) first_size = reader().document:getPageCount() tap(W - 30, BAR) end },
         { 3, function() check("Aa", top() == "wuji_panel", top()) shot("09-settings")
-            local area = UIManager:getTopmostVisibleWidget().box_area tap(area.x + area.w - 60, area.y + 60) end },
+            press("size+") end },
         { 3, function() check("більший шрифт", require("wuji_store").reader().size == 23, require("wuji_store").reader().size) shot("10-bigger") tap(W * 0.2, H * 0.2) end },
         { 3, function() check("дотик повз закриває", top() == "ReaderUI", top()) finishChapter() end },
         { 12, function() check("розділ 2 після кінця", doc():match("/00002.html$"), doc())
@@ -78,7 +84,7 @@ local phases = {
         { 5, function() shot("14-reading") check("у «Читаю» одна книга", #require("wuji_store").list() == 1) app():tab("profile") end },
         { 3, function() shot("15-profile") tap(W - 170, 70) end },
         { 3, function() check("світло з будь-якого екрана", top() == "wuji_panel", top()) shot("16-light")
-            local area = UIManager:getTopmostVisibleWidget().box_area tap(area.x + area.w - 60, area.y + 70) end },
+            press("theme:true") end },
         { 3, function() check("темна тема", Screen.night_mode == true and G_reader_settings:isTrue("night_mode")) shot("17-dark-panel") tap(20, H / 2)
             local power = require("device"):getPowerDevice() power:setIntensity(5) check("світло змінюється", power:frontlightIntensity() == 5) end },
         { 2, function() app():tab("home") end },
@@ -161,12 +167,6 @@ phases.quick = {
     { 9, function() app():go{ name = "book", slug = "ya-zapechatayu-nebesa" } end },
     { 5, function() app().on_read(app().loaded["book|ya-zapechatayu-nebesa"].value, 1) end },
     { 7, function() reader():handleEvent(Event:new("GotoViewRel", 2)) sleepShot("sleep") tap(W - 30, BAR) end },
-    { 1, function() local panel = UIManager:getTopmostVisibleWidget() check("Aa", panel.name == "wuji_panel") shot("panel")
-        local area, power = panel.box_area, require("device"):getPowerDevice()
-        local before = power:frontlightIntensity()
-        tap(area.x + area.w - 60, area.y + area.h - W * 101 / 632) check("плюс світла", power:frontlightIntensity() == before + 1, power:frontlightIntensity())
-        for _ = 1, 9 do UIManager:forceRePaint() tap(area.x + area.w - 60, area.y + W * 101 / 632) end end },
-    { 2, function() local m = reader().document.configurable.h_page_margins check("найбільші поля", m[1] == 130, m[1]) shot("margins") tap(20, 200) end },
     { 1, function() was = page() tap(W * 0.13, BAR) end },
     { 4, function() check("список розділів", route() == "chapters") app():back() end },
     { 4, function() check("назад до читання, та сама сторінка", reader() ~= nil and page() == was, doc()) reader():onHome() end },
@@ -176,6 +176,27 @@ phases.quick = {
     { 9, function() local f = io.open(API().chapterPath("ya-zapechatayu-nebesa", 3)) check("змінений наступний розділ перекачано", not f:read("*a"):find("2020-01-01", 1, true)) f:close() reader():onHome() end },
     { 3, function() app():tab("profile") app():askLogin("a@b.test", "помилка") end },
     { 1, function() shot("login") UIManager:quit(0) end },
+}
+-- Віконце «Aa»: старі налаштування переходять, усе змінюється й лишається в наступному розділі
+phases.panel = {
+    { 6, function() store().settings:saveSetting("reader", { size = 22, margin = 2, serif = false }) app():go{ name = "book", slug = "ya-zapechatayu-nebesa" } end },
+    { 5, function() app().on_read(app().loaded["book|ya-zapechatayu-nebesa"].value, 1) end },
+    { 7, function() check("старе «без засічок» лишилось", store().reader().font == "sans" and reader().font.font_face == "Noto Sans", reader().font.font_face) tap(W - 30, BAR) end },
+    { 1, function() shot("1-text") press("font:mono") end },
+    { 1, function() check("моно", reader().font.font_face == "Droid Sans Mono", reader().font.font_face) press("align:left") for _ = 1, 3 do press("line+") end end },
+    { 1, function() check("інтервал", reader().document.configurable.line_spacing == 130, reader().document.configurable.line_spacing) shot("2-mono") press("font:serif") press("align:justify")
+        for _ = 1, 9 do press("line-") end press("weight+") press("weight+") for _ = 1, 9 do press("margin+") end end },
+    { 1, function() local conf = reader().document.configurable check("межі", conf.line_spacing == 80 and conf.h_page_margins[1] == 130 and conf.font_base_weight == 1, conf.line_spacing .. " " .. conf.h_page_margins[1] .. " " .. conf.font_base_weight)
+        shot("3-limits") for _ = 1, 9 do press("margin-") end for _ = 1, 4 do press("line+") end press("align:left") press("tab:light") end },
+    { 1, function() shot("4-light") local power = require("device"):getPowerDevice() local before = power:frontlightIntensity() press("light+")
+        check("плюс світла", power:frontlightIntensity() == before + 1, power:frontlightIntensity()) press("theme:true") end },
+    { 2, function() check("темна", Screen.night_mode == true) press("tab:text") end },
+    { 1, function() shot("5-dark") press("tab:light") press("theme:false") tap(W * 0.5, 100) end },
+    { 1, function() check("дотик повз закриває", top() == "ReaderUI", top()) finishChapter() end },
+    { 8, function() local conf = reader().document.configurable check("у наступному розділі те саме", doc():match("/00002.html$") and conf.line_spacing == 120 and conf.font_base_weight == 1 and reader().font.font_face == "Noto Serif", doc() .. " " .. conf.line_spacing)
+        shot("6-next") reader():onHome() end },
+    { 3, function() app():showPanel() end },
+    { 1, function() shot("7-home") check("поза читанням без тексту", UIManager:getTopmostVisibleWidget().controls["size+"] == nil) UIManager:quit(0) end },
 }
 -- Вхід за кодом, сервер tests/fake_device.py
 phases.code = {

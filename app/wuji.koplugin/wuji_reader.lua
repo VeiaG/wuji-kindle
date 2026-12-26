@@ -7,7 +7,6 @@ local UIManager = require("ui/uimanager")
 local u = UI.u
 
 local BAR_H = u(46)
-local MARGINS, FONTS = Panel.MARGINS, Panel.FONTS
 local function nothing() end
 
 local Reader = {}
@@ -15,9 +14,15 @@ local Reader = {}
 -- До ReadSettings: однаковий вигляд у всіх розділах, хоч кожен і окремий файл
 function Reader.prepare(ui)
     local set = Store.reader()
-    local margin = MARGINS[set.margin][2]
-    for key, value in pairs{ copt_font_size = set.size, copt_h_page_margins = { margin, margin }, copt_t_page_margin = 14, copt_b_page_margin = 6, font_face = FONTS[set.serif] } do
+    local margin = Panel.MARGINS[set.margin]
+    for key, value in pairs{ copt_font_size = set.size, copt_h_page_margins = { margin, margin }, copt_t_page_margin = 14, copt_b_page_margin = 6, font_face = Panel.FONTS[set.font],
+        copt_line_spacing = Panel.LINES[set.line], copt_font_base_weight = Panel.WEIGHTS[set.weight] } do
         ui.doc_settings:saveSetting(key, value)
+    end
+    local css = ui.styletweak.getCssText
+    ui.styletweak.getCssText = function(this)
+        local left = Store.reader().align == "left" and "h1, h2, h3, body, p, li, blockquote" or "h1, h2, h3"
+        return (css(this) or "") .. "\n" .. left .. " { text-align: left !important; }"
     end
     local footer = ui.view.footer
     footer.getHeight = function() return BAR_H end
