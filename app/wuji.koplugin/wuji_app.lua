@@ -24,6 +24,7 @@ local UI = require("wuji_ui")
 local UIManager = require("ui/uimanager")
 local ffiUtil = require("ffi/util")
 local logger = require("logger")
+local util = require("util")
 local u = UI.u
 
 local App = InputContainer:extend{
@@ -40,7 +41,7 @@ function App:init()
     if Device:hasKeys() then self.key_events = { Close = { { Device.input.group.Back } } } end
     self.ges_events = { SwipePage = { GestureRange:new{ ges = "swipe", range = self.dimen } } }
     self.stack = { self.route }
-    self.loaded, self.tried_covers = {}, {}
+    self.loaded, self.tried_covers, self.drafts = {}, {}, {}
     Download.on_change = function(slug)
         local route = not self.closed and self:current()
         if route and route.name == "book" and route.slug == slug then self:render("ui") end
@@ -440,6 +441,48 @@ function App:toggleBookmark(book, on)
             self.marking = false
             if not ok then notice("Не вдалося змінити закладку.") end
             self:refresh()
+        end)
+    end)
+end
+
+local REVIEW_MAX = 1024 -- обмеження сайту
+function App:askReviewText(text, done)
+    local dialog
+    dialog = InputDialog:new{
+        title = "Відгук", input = text, input_hint = "Що сподобалось, а що ні?", allow_newline = true, text_height = u(200),
+        buttons = { {
+            { text = "Скасувати", id = "close", callback = function() UIManager:close(dialog) end },
+            { text = "Готово", callback = function()
+                local value = dialog:getInputText():match("^%s*(.-)%s*$")
+                local length = #util.splitToChars(value)
+                if length > REVIEW_MAX then notice("Задовгий відгук: " .. length .. " символів, а можна до " .. REVIEW_MAX .. ".") return end
+                UIManager:close(dialog)
+                done(value)
+            end },
+        } },
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
+function App:publishReview(book, draft)
+    if self.publishing then return end
+    if draft.rating < 1 then notice("Постав оцінку: торкнись зірок.", 3) return end
+    if draft.content == "" then notice("Напиши хоч кілька слів, без тексту сайт відгук не прийме.", 3) return end
+    local route = self:current()
+    NetworkMgr:runWhenOnline(function()
+        self.publishing = true
+        local wait = notice("Публікую…")
+        Sync.review(book, draft.rating, draft.content, function(ok)
+            self.publishing = false
+            UIManager:close(wait)
+            if not ok then notice("Не вдалося опублікувати. Текст лишився, спробуй ще раз.") return end
+            self.drafts[book.slug] = nil
+            for key, item in pairs(self.loaded) do
+                if key:find(book.id, 1, true) or key == "book|" .. book.slug then item.done = nil end
+            end
+            notice("Дякуємо за відгук!", 3)
+            if not self.closed and route == self:current() then self:back() end
         end)
     end)
 end

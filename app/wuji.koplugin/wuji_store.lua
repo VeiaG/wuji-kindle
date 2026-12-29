@@ -126,6 +126,15 @@ function Store.logout()
     settings:flush()
 end
 
+-- Скарги, що чекають на мережу. user: чия, щоб після зміни акаунта не пішла від іншого
+function Store.complaints() return settings:readSetting("complaints", {}) end
+function Store.addComplaint(item)
+    local account = Store.account()
+    item.user = account and account.id
+    table.insert(Store.complaints(), item)
+    settings:flush()
+end
+
 function Store.bookmarks() return settings:readSetting("bookmarks") or {} end
 function Store.setBookmarks(list) settings:saveSetting("bookmarks", list) end
 function Store.isBookmarked(slug)

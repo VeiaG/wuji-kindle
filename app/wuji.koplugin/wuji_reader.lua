@@ -63,7 +63,8 @@ function Reader.ready(ui, actions)
         handler = function(ges)
             if ges.pos.x < u(52) then actions.book()
             elseif ges.pos.x < u(110) then actions.chapters()
-            elseif ges.pos.x > UI.W - u(90) then Reader.showSettings(ui) end
+            elseif ges.pos.x > UI.W - u(90) then Reader.showSettings(ui)
+            elseif math.abs(ges.pos.x - UI.W / 2) < u(80) then actions.report(BAR_H + u(8)) end
             return true
         end,
     } }

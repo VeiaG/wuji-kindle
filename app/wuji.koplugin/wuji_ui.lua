@@ -1,6 +1,7 @@
 -- Цеглинки інтерфейсу. Розміри як у макеті: ширина екрана = 632 одиниці
 local Blitbuffer = require("ffi/blitbuffer")
 local CenterContainer = require("ui/widget/container/centercontainer")
+local TopContainer = require("ui/widget/container/topcontainer")
 local Font = require("ui/font")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local Geom = require("ui/geometry")
@@ -92,7 +93,8 @@ Tap.onSlide = Tap.onTouch
 function UI.tap(widget, callback, slide) return Tap:new{ widget, callback = callback, slide = slide } end
 
 function UI.right(widget, w, h) return RightContainer:new{ dimen = Geom:new{ w = w, h = h }, widget } end
-function UI.center(widget, w, h) return CenterContainer:new{ dimen = Geom:new{ w = w, h = h }, widget } end
+-- w = nil: за шириною вмісту
+function UI.center(widget, w, h) w = w or widget:getSize().w return CenterContainer:new{ dimen = Geom:new{ w = w, h = h }, widget } end
 
 -- Рядок: ліве притиснуте ліворуч, праве праворуч
 function UI.split(left, right, width, height)
@@ -111,6 +113,9 @@ function UI.frame(widget, opts)
             w = opts.w - 2 * (opts.border and u(opts.border) or 0), h = opts.h - 2 * (opts.border and u(opts.border) or 0) }, widget },
     }
 end
+
+-- Вміст біля верхнього краю, а не посередині
+function UI.top(widget, w, h) return TopContainer:new{ dimen = Geom:new{ w = w, h = h }, widget } end
 
 function UI.button(str, w, h, callback, outline)
     return UI.tap(UI.frame(UI.text(str, "bold", 17, w - u(20), not outline and WHITE or BLACK),

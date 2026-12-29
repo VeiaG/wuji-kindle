@@ -233,6 +233,33 @@ phases.look = {
     { 1, function() shot("reading") app():showPanel() end },
     { 1, function() shot("panel") UIManager:quit(0) end },
 }
+-- Скарга на сторінку й відгуки. Нічого не публікує: запис на сайт підмінено
+phases.talk = {
+    { 6, function() local A = API()
+        local function note(name) return function(...) local f = io.open(OUT .. "/" .. name .. ".json", "w") f:write(require("rapidjson").encode({ ... })) f:close() return true, true end end
+        A.complain, A.saveReview = note("complaint"), note("review")
+        A.session = function() return "net" end
+        store().setAccount{ id = "aaaaaaaaaaaaaaaaaaaaaaaa", token = "x", name = "x", email = "x", pulled = 1000 }
+        app():go{ name = "book", slug = "ya-zapechatayu-nebesa" } end },
+    { 5, function() shot("1-book") app():go{ name = "reviews", slug = "ya-zapechatayu-nebesa", page = 1 } end },
+    { 5, function() shot("2-reviews") check("відгуки", route() == "reviews") app():go{ name = "review", slug = "ya-zapechatayu-nebesa" } end },
+    { 3, function() shot("3-empty") app():publishReview(app().loaded["book|ya-zapechatayu-nebesa"].value, { rating = 0, content = "" }) check("без оцінки не публікує", top() ~= "wuji_app", top()) UIManager:close(UIManager:getTopmostVisibleWidget())
+        G_reader_settings:makeTrue("virtual_keyboard_enabled") app():askReviewText("Гарна книга", function(text) app().drafts["ya-zapechatayu-nebesa"] = { rating = 4, content = text } app():refresh() end) end },
+    { 2, function() shot("4-keyboard") for _, w in ipairs(UIManager._window_stack) do if w.widget.getInputText then login_dialog = w.widget end end login_dialog.buttons[1][2].callback() end },
+    { 2, function() shot("5-filled") app():publishReview(app().loaded["book|ya-zapechatayu-nebesa"].value, app().drafts["ya-zapechatayu-nebesa"]) end },
+    { 4, function() local f = io.open(OUT .. "/review.json") local sent = f and f:read("*a") or "" check("відгук відправлено", sent:find("Гарна книга", 1, true) and sent:find(",4,", 1, true), sent) check("назад до відгуків", route() == "reviews", route())
+        app().on_read(app().loaded["book|ya-zapechatayu-nebesa"].value, 1) end },
+    { 3, function() shot("6-hint") end },
+    { 5, function() end },
+    { 6, function() reader():handleEvent(Event:new("GotoViewRel", 1)) tap(W * 0.5, BAR) end },
+    { 1, function() check("віконце скарги", top() == "wuji_report", top()) press("reason:1") end },
+    { 1, function() shot("7-report") press("send") end },
+    { 3, function() shot("8-sent") local f = io.open(OUT .. "/complaint.json") local sent = f and f:read("*a") or "" check("скаргу відправлено", sent:find(" … ", 1, true) and sent:find("Не українською", 1, true), sent) check("черга порожня", #store().complaints() == 0) end },
+    { 2, function() online(false) tap(W * 0.5, BAR) end },
+    { 1, function() press("send") end },
+    { 1, function() shot("9-queued") check("без мережі чекає", #store().complaints() == 1 and store().complaints()[1].reason == nil) online(true) UIManager:broadcastEvent(Event:new("NetworkConnected")) end },
+    { 4, function() check("з мережею пішла", #store().complaints() == 0) store().logout() UIManager:quit(0) end },
+}
 -- Вхід за кодом, сервер tests/fake_device.py
 phases.code = {
     { 5, function() app():tab("profile") app():linkDevice() end },

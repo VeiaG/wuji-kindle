@@ -189,7 +189,7 @@ end
 function Api.book(slug, cached)
     local data, err, same = getJson("/api/books", with{
         { "limit", 1 }, { "where[slug][equals]", slug }, { "select[author]", "true" }, { "select[description]", "true" },
-        { "select[volumes]", "true" }, { "select[status]", "true" },
+        { "select[volumes]", "true" }, { "select[status]", "true" }, { "select[averageRating]", "true" }, { "select[totalReviews]", "true" },
     }, cached, true)
     if not data then return nil, err end
     local d = data.docs[1]
@@ -197,6 +197,7 @@ function Api.book(slug, cached)
     if not book then return nil, "Книгу не знайдено" end
     book.author = type(d.author) == "table" and str(d.author.name) or nil
     book.completed = d.status == "completed"
+    book.rating, book.reviews = tonumber(d.averageRating) or 0, tonumber(d.totalReviews) or 0
     book.about = Lexical.toText(d.description)
     book.volumes = {}
     for _, v in ipairs(type(d.volumes) == "table" and d.volumes or {}) do
@@ -336,6 +337,48 @@ function Api.setBookmark(account, book_id, on)
     return call("POST", "/api/bookmarks", { { "depth", 0 } }, { user = account.id, book = book_id }, account.token) == 201
 end
 
+-- Скарга на текст; без входу сайт теж приймає. Перше значення: більше не слати (прийнято або прийняти неможливо), друге: прийнято
+function Api.complain(item, token)
+    local code = call("POST", "/api/complaints", { { "depth", 0 } },
+        { chapter = item.chapter, book = item.book, pageNumber = item.number, selectedText = item.text, description = item.reason }, token)
+    return code == 201 or code == 400 or code == 404, code == 201
+end
+
+local function toReview(d)
+    if type(d) ~= "table" or not safe(d.id) then return end
+    return { id = d.id, user = type(d.user) == "table" and d.user.id or d.user, name = type(d.user) == "table" and str(d.user.nickname) or "Читач",
+        rating = tonumber(d.rating) or 0, content = str(d.content) or "", at = Api.isoTime(d.createdAt) }
+end
+local function reviews(params, cached)
+    for _, p in ipairs{ { "depth", 1 }, { "sort", "-createdAt" }, { "populate[users][nickname]", "true" } } do params[#params + 1] = p end
+    local data, err, same = getJson("/api/reviews", params, cached, true)
+    if not data then return nil, err end
+    local list = {}
+    for _, d in ipairs(data.docs) do list[#list + 1] = toReview(d) end
+    return { list = list, pages = tonumber(data.totalPages) or 1 }, nil, same
+end
+function Api.reviews(book_id, page, limit, cached)
+    return reviews({ { "where[book][equals]", book_id }, { "page", page }, { "limit", limit } }, cached)
+end
+function Api.ownReview(book_id, user_id, cached)
+    return reviews({ { "where[and][0][book][equals]", book_id }, { "where[and][1][user][equals]", user_id }, { "limit", 1 } }, cached)
+end
+
+-- Публікує свій відгук або змінює наявний: на книгу сайт дозволяє один
+function Api.saveReview(account, book_id, rating, content)
+    assert(safe(account.id) and safe(book_id))
+    local code, data = call("GET", "/api/reviews", {
+        { "where[and][0][user][equals]", account.id }, { "where[and][1][book][equals]", book_id }, { "limit", 1 }, { "depth", 0 },
+    }, nil, account.token)
+    if code ~= 200 or type(data.docs) ~= "table" then return false end
+    local own = data.docs[1]
+    if own then
+        if not safe(own.id) or own.user ~= account.id then return false end
+        return call("PATCH", "/api/reviews/" .. own.id, { { "depth", 0 } }, { rating = rating, content = content }, account.token) == 200
+    end
+    return call("POST", "/api/reviews", { { "depth", 0 } }, { user = account.id, book = book_id, rating = rating, content = content }, account.token) == 201
+end
+
 function Api.coverPath(book)
     return Api.root .. "/covers/" .. book.id .. ".img"
 end
@@ -384,6 +427,12 @@ function Api.chapterState(slug, number)
     if not id then return "old" end
     if id ~= item.id then return "wrong" end
     return updated >= (item.updated or "") and "ok" or "old" -- файл може бути новіший за збережений зміст
+end
+
+-- id розділу на сайті, із завантаженого файлу
+function Api.chapterId(slug, number)
+    local _, id = fileMark(slug, number)
+    return id
 end
 
 function Api.hasChapter(slug, number)

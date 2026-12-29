@@ -157,6 +157,41 @@ function Sync.forget(book, done)
     end)
 end
 
+-- Відправляє скарги з черги; done("ok" | "wait" | "refused")
+local complaining = false
+function Sync.complaints(done)
+    done = done or function() end
+    local queue, account = Store.complaints(), Store.account()
+    if #queue == 0 then done("ok") return end
+    if complaining or not NetworkMgr:isConnected() then done("wait") return end
+    complaining = true
+    local count = #queue
+    background(function()
+        local sent, accepted = 0, true
+        for i = 1, count do
+            local item = queue[i]
+            local mine = account and not account.expired and account.id == item.user
+            local finished, ok = Api.complain(item, mine and account.token or nil)
+            if not finished then break end
+            sent, accepted = i, ok
+        end
+        return { sent = sent, accepted = accepted }
+    end, function(result)
+        complaining = false
+        local sent = result and result.sent or 0
+        for _ = 1, sent do table.remove(queue, 1) end -- нові додаються лише в кінець
+        if sent > 0 then Store.settings:flush() end
+        done(#queue > 0 and "wait" or result.accepted and "ok" or "refused") -- про останню, щойно додану
+    end)
+end
+
+function Sync.review(book, rating, content, done)
+    if not Sync.ready() then done(false) return end
+    local account = Store.account()
+    background(function() return { ok = Api.saveReview(account, book.id, rating, content) } end,
+        function(result) done(result ~= nil and result.ok == true) end)
+end
+
 function Sync.bookmark(book, on, done)
     if not Sync.ready() then done(false) return end
     local account = Store.account()

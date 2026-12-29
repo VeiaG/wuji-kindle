@@ -251,6 +251,89 @@ local function volumes(book)
     return { { name = "Усі розділи", from = 1, to = book.chapters } }
 end
 
+local function plural(n, one, few, many)
+    local a, b = n % 10, n % 100
+    if a == 1 and b ~= 11 then return one end
+    return a >= 2 and a <= 4 and (b < 12 or b > 14) and few or many
+end
+
+local function stars(rating, size, gap)
+    local row = UI.row{}
+    for i = 1, 5 do
+        if i > 1 then table.insert(row, UI.space(gap)) end
+        table.insert(row, UI.icon(i <= rating and "star_on" or "star", size))
+    end
+    return row
+end
+
+-- На сайті відгуки в markdown; тут простий текст
+local function plain(str)
+    return (("\n" .. str):gsub("\n#+%s*", "\n"):gsub("%*%*", ""):gsub("__", ""):gsub("\n%s*\n+", "\n"):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function ownReview(app, book)
+    local account = Store.account()
+    if not account then return end
+    local own = app:data("ownreview|" .. book.id .. account.id, function(cached) return Api.ownReview(book.id, account.id, cached) end)
+    return own and own.list[1]
+end
+
+local REVIEWS = 4 -- на сторінку, щоб улізли й довгі
+function Pages.reviews(app, route)
+    local col = UI.column{ topBar(app, ""), UI.gap(4) }
+    local book, err = app:data("book|" .. route.slug, function(cached) return Api.book(route.slug, cached) end)
+    if not book then table.insert(col, empty(app, err)) return col end
+    table.insert(col, UI.split(UI.text("Відгуки", "display", 24), UI.text(book.title, "regular", 15, math.floor(CW * 0.5), UI.GRAY), CW, u(48)))
+    local data, list_err = app:data("reviews|" .. book.id .. "|" .. route.page, function(cached) return Api.reviews(book.id, route.page, REVIEWS, cached) end)
+    if not data then table.insert(col, empty(app, list_err)) return col end
+    if #data.list == 0 then table.insert(col, UI.center(UI.text("Відгуків ще немає. Твій буде перший!", "regular", 17), CW, u(160))) end
+    for _, review in ipairs(data.list) do
+        local text = plain(review.content)
+        table.insert(col, UI.tap(UI.column{
+            UI.gap(12),
+            UI.split(UI.row{ UI.text(review.name, "bold", 16, math.floor(CW * 0.5)), UI.space(12), stars(review.rating, 15, 2) },
+                UI.text(os.date("%d.%m.%Y", review.at), "regular", 14, nil, UI.GRAY), CW), UI.gap(6),
+            UI.box(text, "regular", 16, CW, 3), UI.gap(12), UI.line(CW),
+        }, function() app:showText(review.name, text) end))
+    end
+    table.insert(col, UI.gap(16))
+    local account = Store.account()
+    if account and not account.expired then
+        table.insert(col, UI.button(ownReview(app, book) and "Змінити свій відгук" or "Залишити відгук", CW, u(54), function() app:go{ name = "review", slug = book.slug } end, true))
+    else
+        table.insert(col, UI.button("Увійти, щоб залишити відгук", CW, u(54), function() app:tab("profile") end, true))
+    end
+    route.pages = data.pages
+    if data.pages > 1 then table.insert(col, UI.gap(4)) table.insert(col, pager(app, route, data.pages)) end
+    return col
+end
+
+function Pages.review(app, route)
+    local col = UI.column{ topBar(app, ""), UI.gap(4), UI.text("Твій відгук", "display", 24), UI.gap(8) }
+    local book, err = app:data("book|" .. route.slug, function(cached) return Api.book(route.slug, cached) end)
+    if not book then table.insert(col, empty(app, err)) return col end
+    local own = ownReview(app, book)
+    -- Незбережене лишається, якщо вийти й повернутись
+    local draft = app.drafts[book.slug] or { rating = own and own.rating or 0, content = own and own.content or "" }
+    local function change(key, value)
+        draft[key] = value
+        app.drafts[book.slug] = draft
+        app:refresh()
+    end
+    table.insert(col, UI.text(book.title, "regular", 16, CW, UI.GRAY))
+    table.insert(col, UI.gap(18))
+    table.insert(col, UI.tap(stars(draft.rating, 52, 14), function(at) change("rating", math.max(1, math.min(5, math.ceil(at * 5)))) end))
+    table.insert(col, UI.gap(20))
+    local has = draft.content ~= ""
+    table.insert(col, UI.tap(UI.frame(UI.top(UI.box(has and draft.content or "Торкнись, щоб написати…", "regular", 17, CW - u(40), 10), CW - u(40), u(238)), { w = CW, h = u(270), radius = 14, border = 2 }),
+        function() app:askReviewText(draft.content, function(text) change("content", text) end) end))
+    table.insert(col, UI.gap(16))
+    table.insert(col, UI.button(own and "Зберегти" or "Опублікувати", CW, u(54), function() app:publishReview(book, draft) end))
+    table.insert(col, UI.gap(12))
+    table.insert(col, UI.box("Відгук побачать усі на сайті.", "regular", 14, CW, nil, { align = "center" }))
+    return col
+end
+
 function Pages.book(app, route)
     local col = UI.column{ topBar(app), UI.gap(4) }
     local book, err = app:data("book|" .. route.slug, function(cached) return Api.book(route.slug, cached) end)
@@ -278,6 +361,11 @@ function Pages.book(app, route)
     if done or offline > 0 then
         table.insert(info, UI.gap(6))
         table.insert(info, UI.text(done and (active and "Завантажую: " or "Чекає на мережу: ") .. done .. " з " .. total or "Завантажено розділів: " .. offline, "bold", 15, side))
+    end
+    if book.reviews then
+        local label = book.reviews > 0 and string.format("%.1f", book.rating):gsub("%.", ",") .. " · " .. book.reviews .. " " .. plural(book.reviews, "відгук", "відгуки", "відгуків") .. " →" or "Залишити відгук →"
+        table.insert(info, UI.tap(UI.center(UI.row{ UI.icon("star_on", 17), UI.space(6), UI.text(label, "bold", 16, side - u(24)) }, nil, u(40)),
+            function() app:go{ name = "reviews", slug = book.slug, page = 1 } end))
     end
     table.insert(col, UI.row({ app:cover(book, u(165)), UI.space(20), info }, "top"))
     if book.about ~= "" then

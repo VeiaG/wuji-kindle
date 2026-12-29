@@ -9,6 +9,7 @@ local Event = require("ui/event")
 local InfoMessage = require("ui/widget/infomessage")
 local NetworkMgr = require("ui/network/manager")
 local Reader = require("wuji_reader")
+local Report = require("wuji_report")
 local Store = require("wuji_store")
 local Sync = require("wuji_sync")
 local Trapper = require("ui/trapper")
@@ -71,6 +72,7 @@ end
 -- Запуск, пробудження, поява мережі
 local function catchUp(launch, on_fail)
     Download.resume()
+    Sync.complaints()
     Sync.run{ pull = true, done = function(ok, jump)
         local account = Store.account()
         if not ok and on_fail and account and not account.expired then on_fail() end
@@ -189,14 +191,19 @@ function Wuji:onReaderReady()
     if not slug then return end
     local last = Store.lastRead()
     Store.opened(slug, number, start() and last and last.slug == slug and last.number == number)
-    UIManager:scheduleIn(3, function() Sync.run{} end)
+    UIManager:scheduleIn(3, function() Sync.run{} Sync.complaints() end)
     if notice then
         UIManager:show(InfoMessage:new{ text = notice, timeout = 3 })
         notice = nil
+    elseif not Store.settings:isTrue("report_hint") then
+        -- Один раз: інакше про дотик не здогадатися
+        Store.settings:makeTrue("report_hint")
+        UIManager:show(InfoMessage:new{ text = "Знайдеш помилку в тексті, торкнись номера сторінки внизу.", timeout = 5 })
     end
     Reader.ready(self.ui, {
         book = function() self:leaveTo{ name = "book", slug = slug } end,
         chapters = function() self:leaveTo{ name = "chapters", slug = slug, current = number, reading = true } end,
+        report = function(offset) Report.open(self.ui, slug, number, offset) end,
     })
     if open_at_end then
         open_at_end = nil
