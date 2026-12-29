@@ -9,6 +9,9 @@ local u, CW = UI.u, UI.CW
 local Pages = {}
 local NAV_H = u(78)
 Pages.NAV_H = NAV_H
+local TOP = u(38) -- вміст починається під рядком стану
+Pages.TOP = TOP
+local GRID_W = u(154) -- два ряди обкладинок і номер сторінки вміщаються над нижньою панеллю
 local SORTS = { { "Нові", "-createdAt" }, { "За рейтингом", "-averageRating" }, { "За назвою", "title" } }
 
 local function header(app)
@@ -88,16 +91,20 @@ function Pages.home(app)
         }, { w = CW, h = u(232), radius = 18, border = 2 }), open))
         table.insert(col, UI.gap(8))
     end
-    local fresh, err = app:data("fresh", function(cached) return Api.books({ page = 1, limit = last and 4 or 8, sort = "-createdAt" }, cached) end)
+    local limit = last and 4 or 8
+    local fresh, err = app:data("fresh", function(cached) return Api.books({ page = 1, limit = limit, sort = "-createdAt" }, cached) end)
     local recent = app:data("recent", Api.recent)
     if not fresh then table.insert(col, empty(app, err)) return col, "home" end
     table.insert(col, heading("Свіжі книги", UI.tap(UI.right(UI.text("Усі →", "bold", 16), u(90), u(40)), function() app:go{ name = "catalog", page = 1 } end)))
     table.insert(col, UI.gap(4))
-    table.insert(col, grid(app, fresh.books, 4, math.floor((CW - 3 * u(16)) / 4)))
+    -- Список міг завантажитись ще до появи «Продовжити»
+    local books = {}
+    for i = 1, math.min(limit, #fresh.books) do books[i] = fresh.books[i] end
+    table.insert(col, grid(app, books, 4, math.floor((CW - 3 * u(16)) / 4)))
     if recent and #recent > 0 then
         table.insert(col, UI.gap(8))
         table.insert(col, heading("Останні розділи"))
-        local room = UI.H - NAV_H - u(18) - UI.height(col)
+        local room = UI.H - NAV_H - TOP - UI.height(col)
         for i = 1, math.min(#recent, math.floor(room / u(45))) do
             local item = recent[i]
             table.insert(col, UI.tap(UI.column{
@@ -121,10 +128,10 @@ function Pages.catalog(app, route)
     local data, err = app:data(key, function(cached) return Api.books({ page = route.page, limit = 6, sort = sort[2], query = route.query }, cached) end)
     if not data then table.insert(col, empty(app, err)) return col, "catalog" end
     if #data.books == 0 then table.insert(col, UI.center(UI.text("Нічого не знайшлося", "regular", 17), CW, u(300))) return col, "catalog" end
-    table.insert(col, grid(app, data.books, 3, u(166)))
+    table.insert(col, grid(app, data.books, 3, GRID_W))
     route.pages = data.pages
     if data.pages > 1 then
-        local room = UI.H - NAV_H - u(18) - UI.height(col) - u(46)
+        local room = UI.H - NAV_H - TOP - UI.height(col) - u(46)
         table.insert(col, require("ui/widget/verticalspan"):new{ width = math.max(0, room - u(6)) })
         table.insert(col, pager(app, route, data.pages))
     end
@@ -149,13 +156,13 @@ function Pages.reading(app, route)
         if #list == 0 then
             table.insert(col, UI.center(UI.box("Закладок ще немає. Додати книгу можна на її сторінці.", "regular", 17, math.floor(CW * 0.8), nil, { align = "center" }), CW, u(400)))
         else
-            table.insert(col, grid(app, shown, 3, u(166)))
+            table.insert(col, grid(app, shown, 3, GRID_W))
         end
         if count > 1 then table.insert(col, pager(app, route, count)) end
         return col, "reading"
     end
     local books = Store.list()
-    local per = math.max(1, math.floor((UI.H - NAV_H - u(170)) / u(139)))
+    local per = math.max(1, math.floor((UI.H - NAV_H - TOP - u(152)) / u(139)))
     local pages = math.max(1, math.ceil(#books / per))
     clampPage(route, pages)
     local col = UI.column{ header(app), tabs or UI.text("Читаю", "display", 24), UI.gap(8) }
@@ -199,7 +206,8 @@ function Pages.profile(app)
         if account.expired then
             state = "Вхід більше не дійсний. Увійди знову, щоб прогрес синхронізувався."
         else
-            state = account.pulled and "Синхронізовано " .. os.date("%d.%m о %H:%M", account.pulled) .. "." or "Ще не синхронізовано."
+            local at = account.synced or account.pulled
+            state = at and "Синхронізовано " .. os.date("%d.%m о %H:%M", at) .. "." or "Ще не синхронізовано."
             if waiting > 0 then state = state .. " Чекають на відправлення: " .. waiting .. "." end
         end
         add(UI.box(state, "regular", 17, CW), 24)
@@ -295,7 +303,7 @@ function Pages.book(app, route)
     table.insert(col, heading("Розділи", saved and UI.tap(UI.right(UI.text("до " .. saved.number .. "-го →", "bold", 15), u(140), u(40)), function() app:go{ name = "chapters", slug = book.slug, current = saved.number } end)))
     local vols = volumes(book)
     local row_h = u(46)
-    local room = UI.H - u(18) - UI.height(col) - u(12)
+    local room = UI.H - TOP - UI.height(col) - u(12)
     local per = math.max(1, math.floor(room / row_h))
     if #vols > per then per = math.max(1, math.floor((room - u(46)) / row_h)) end
     local pages = math.ceil(#vols / per)
@@ -325,7 +333,7 @@ function Pages.chapters(app, route)
     local vol = vols[route.volume]
     local from, to = vol.from, math.min(vol.to, #toc)
     local row_h = u(52)
-    local per = math.floor((UI.H - u(18) - u(46) - u(8) - u(46) - u(10)) / row_h)
+    local per = math.floor((UI.H - TOP - u(46) - u(8) - u(46) - u(10)) / row_h)
     local pages = math.max(1, math.ceil((to - from + 1) / per))
     if not route.page and current and current >= from and current <= to then route.page = math.floor((current - from) / per) + 1 end
     clampPage(route, pages)
@@ -342,7 +350,7 @@ function Pages.chapters(app, route)
         }, function() app.on_read(book, number) end))
     end
     if pages > 1 then
-        table.insert(col, require("ui/widget/verticalspan"):new{ width = math.max(0, UI.H - u(18) - u(56) - UI.height(col)) })
+        table.insert(col, require("ui/widget/verticalspan"):new{ width = math.max(0, UI.H - TOP - u(56) - UI.height(col)) })
         table.insert(col, pager(app, route, pages))
     end
     return col

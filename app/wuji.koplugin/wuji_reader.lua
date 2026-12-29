@@ -39,7 +39,9 @@ function Reader.paintBar(ui, bb, x, y)
     local page, pages = ui:getCurrentPage() or 1, ui.document:getPageCount()
     local left = UI.row{ UI.space(18), UI.icon("back", 22), UI.space(22), UI.icon("chapters", 20) }
     local middle = UI.column({ UI.text(page .. " / " .. pages, "regular", 13, nil, UI.GRAY), UI.gap(4), UI.progress(u(96), page / pages, 4) }, "center")
-    local right = UI.row{ UI.text("Aa", "display", 14, nil, UI.GRAY), UI.space(20) }
+    -- Час оновлюється разом із гортанням, щоб екран зайвий раз не блимав
+    local clock = Store.reader().clock and os.date("%H:%M") or ""
+    local right = UI.row{ UI.text(clock, "regular", 13, nil, UI.GRAY), UI.space(16), UI.text("Aa", "display", 14, nil, UI.GRAY), UI.space(20) }
     local top = y + UI.H - BAR_H
     bb:paintRect(x, top, UI.W, BAR_H, Blitbuffer.COLOR_WHITE)
     for _, part in ipairs{ { left, 0 }, { middle, 0.5 }, { right, 1 } } do

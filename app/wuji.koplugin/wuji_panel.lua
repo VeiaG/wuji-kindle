@@ -122,6 +122,11 @@ function Panel:build()
             end) })
         add(choices("align", "Вирівнювання", { { "justify", "По ширині" }, { "left", "Ліворуч" } }, set.align,
             function(align) set.align = align self:apply(Event:new("ApplyStyleSheet")) end))
+        add(choices("clock", "Годинник унизу", { { true, "Показувати" }, { false, "Сховати" } }, set.clock, function(on)
+            set.clock = on
+            Store.settings:flush()
+            self:refresh()
+        end))
     else
         add(choices("theme", "Тема", { { false, "Світла" }, { true, "Темна" } }, G_reader_settings:isTrue("night_mode"), function(on)
             UIManager:broadcastEvent(Event:new("SetNightMode", on))

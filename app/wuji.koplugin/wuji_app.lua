@@ -16,6 +16,7 @@ local ConfirmBox = require("ui/widget/confirmbox")
 local Download = require("wuji_download")
 local InfoMessage = require("ui/widget/infomessage")
 local MultiInputDialog = require("ui/widget/multiinputdialog")
+local Status = require("wuji_status")
 local Store = require("wuji_store")
 local Sync = require("wuji_sync")
 local TextViewer = require("ui/widget/textviewer")
@@ -44,8 +45,23 @@ function App:init()
         local route = not self.closed and self:current()
         if route and route.name == "book" and route.slug == slug then self:render("ui") end
     end
+    self.tick = function()
+        if not Device.screen_saver_mode then
+            UIManager:setDirty(self, function() return "ui", self.status.dimen end)
+        end
+        self:scheduleTick()
+    end
     self:render()
+    self:scheduleTick()
 end
+
+-- На початку кожної хвилини перемальовуємо годинник, Wi-Fi і заряд
+function App:scheduleTick()
+    UIManager:unschedule(self.tick)
+    if not self.closed then UIManager:scheduleIn(61 - tonumber(os.date("%S")), self.tick) end
+end
+function App:onResume() self:scheduleTick() end
+function App:onSuspend() UIManager:unschedule(self.tick) end
 
 function App:current() return self.stack[#self.stack] end
 
@@ -106,8 +122,9 @@ function App:render(refresh)
         content, tab = UI.column{ UI.gap(200), UI.box("Не вдалося показати цей екран.", "regular", 18, UI.CW), UI.gap(20),
             UI.button("На головну", UI.CW, u(54), function() self:tab("home") end) }, "none"
     end
-    content.overlap_offset = { UI.PAD, u(18) }
-    local layers = OverlapGroup:new{ dimen = self.dimen:copy(), content }
+    content.overlap_offset = { UI.PAD, Pages.TOP }
+    self.status = Status:new{}
+    local layers = OverlapGroup:new{ dimen = self.dimen:copy(), content, self.status }
     if tab then table.insert(layers, self:nav(tab)) end
     if self[1] then self[1]:free() end
     self[1] = FrameContainer:new{ width = UI.W, height = UI.H, background = Blitbuffer.COLOR_WHITE, bordersize = 0, padding = 0, margin = 0, layers }
@@ -186,7 +203,7 @@ function App:loadCovers(route)
 end
 
 function App:showPanel()
-    UIManager:show(Panel:new{ at = "top", offset = u(70) })
+    UIManager:show(Panel:new{ at = "top", offset = Pages.TOP + u(52) })
 end
 
 function App:askSearch()
@@ -446,6 +463,7 @@ end
 
 function App:onCloseWidget()
     self.closed = true
+    UIManager:unschedule(self.tick)
     if self[1] then self[1]:free() end
 end
 

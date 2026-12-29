@@ -198,6 +198,41 @@ phases.panel = {
     { 3, function() app():showPanel() end },
     { 1, function() shot("7-home") check("поза читанням без тексту", UIManager:getTopmostVisibleWidget().controls["size+"] == nil) UIManager:quit(0) end },
 }
+-- Годинник, стан угорі, дата читання й синхронізація після сну. Сайт для входу підмінено
+phases.status = {
+    { 6, function() shot("1-home") check("стан на головній", app().status ~= nil and app().status.dimen.x ~= nil) online(false) app().tick() end },
+    { 1, function() shot("2-offline") check("без мережі", require("wuji_status").read().wifi == false) online(true) app():go{ name = "book", slug = "ya-zapechatayu-nebesa" } end },
+    { 5, function() shot("3-book") app().on_read(app().loaded["book|ya-zapechatayu-nebesa"].value, 1) end },
+    { 8, function() shot("4-clock") local book = store().get("ya-zapechatayu-nebesa") book.opened = 1000 reader():handleEvent(Event:new("GotoViewRel", 1))
+        check("гортання оновлює дату читання", book.opened > 1000, book.opened) tap(W - 30, BAR) end },
+    { 1, function() shot("5-aa") press("clock:false") end },
+    { 1, function() check("годинник вимкнено", store().reader().clock == false) tap(W * 0.5, 100) end },
+    { 1, function() shot("6-no-clock")
+        local A = API()
+        A.session = function() return "ok", os.time() end
+        A.pushProgress = function() return { updated = "2026-12-29T00:00:00.000Z" } end
+        A.progress = function() return {} end
+        A.bookmarks = A.progress
+        store().setAccount{ id = "x", token = "x", name = "x", email = "x", pulled = 1000 }
+        store().get("ya-zapechatayu-nebesa").pending = 1
+        require("wuji_sync").run{} end },
+    { 4, function() local a = store().account() check("відправлення оновлює час синхронізації", a.synced ~= nil and a.pulled == 1000, a.synced)
+        a.synced = nil store().get("ya-zapechatayu-nebesa").pending = 1 online(false) UIManager:broadcastEvent(Event:new("Resume")) end },
+    { 34, function() check("ще чекає", store().account().synced == nil) online(true) end },
+    { 20, function() check("пізній Wi-Fi після сну: відправлено", store().account().synced ~= nil and #store().pending() == 0) store().logout() UIManager:quit(0) end },
+}
+-- Лише глянути, чи все вміщається під рядком стану
+phases.look = {
+    { 7, function() local S = require("wuji_status") local read = S.read
+        local function fake(battery, charging, wifi) S.read = function() local now = read() now.battery, now.charging, now.wifi = battery, charging, wifi return now end app():refresh() end
+        fake(100, true, false) shot("charging") fake(84, false, true) shot("home") app().tick() app():go{ name = "catalog", page = 1 } end },
+    { 6, function() shot("catalog") app():go{ name = "book", slug = "ya-zapechatayu-nebesa" } end },
+    { 4, function() shot("book") app():go{ name = "chapters", slug = "ya-zapechatayu-nebesa", volume = 2 } end },
+    { 4, function() shot("chapters") store().remember(app().loaded["book|ya-zapechatayu-nebesa"].value) store().opened("ya-zapechatayu-nebesa", 5) app():tab("home") end },
+    { 3, function() shot("home-last") app():tab("reading") end },
+    { 1, function() shot("reading") app():showPanel() end },
+    { 1, function() shot("panel") UIManager:quit(0) end },
+}
 -- Вхід за кодом, сервер tests/fake_device.py
 phases.code = {
     { 5, function() app():tab("profile") app():linkDevice() end },

@@ -50,6 +50,12 @@ function Store.opened(slug, number, resumed)
     settings:flush()
 end
 
+-- Гортання: читають саме зараз. На диск іде пізніше, з FlushSettings
+function Store.touch(slug)
+    local book = books[slug]
+    if book then book.opened = now() end
+end
+
 function Store.forget(slug)
     books[slug] = nil
     local last = Store.lastRead()
@@ -131,7 +137,7 @@ function Store.reader()
     local set = settings:readSetting("reader", {})
     if not set.font then set.font = set.serif == false and "sans" or "serif" end -- до 0.3.0 було лише serif
     set.serif = nil
-    for key, value in pairs{ size = 22, margin = 2, line = 3, weight = 1, align = "justify" } do
+    for key, value in pairs{ size = 22, margin = 2, line = 3, weight = 1, align = "justify", clock = true } do
         if set[key] == nil then set[key] = value end
     end
     return set

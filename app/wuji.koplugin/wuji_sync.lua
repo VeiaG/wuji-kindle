@@ -77,7 +77,7 @@ function Sync.run(opts)
                 ok = true
                 if result.time then Store.setClock(result.time) end
                 if result.account then
-                    result.account.pulled = current.pulled
+                    result.account.pulled, result.account.synced = current.pulled, current.synced
                     current = result.account
                 end
                 for _, item in ipairs(result.pushed) do Store.pushed(item.slug, item.number, item.updated) end
@@ -91,6 +91,7 @@ function Sync.run(opts)
                     Store.setBookmarks(list)
                 end
                 ok = not opts.pull or result.progress ~= nil
+                if ok and #result.pushed == #queue then current.synced = os.time() end
             end
             Store.setAccount(current)
         end

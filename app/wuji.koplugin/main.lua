@@ -69,9 +69,11 @@ local function jumpTo(book, tries)
 end
 
 -- Запуск, пробудження, поява мережі
-local function catchUp(launch)
+local function catchUp(launch, on_fail)
     Download.resume()
-    Sync.run{ pull = true, done = function(_, jump)
+    Sync.run{ pull = true, done = function(ok, jump)
+        local account = Store.account()
+        if not ok and on_fail and account and not account.expired then on_fail() end
         if jump then
             jumpTo(jump, 5)
         elseif launch and not current.ui.document and idle() then
@@ -85,11 +87,21 @@ local function catchUp(launch)
     end }
 end
 
--- Після сну Wi-Fi з'являється не одразу
-local function catchUpSoon(tries)
-    UIManager:scheduleIn(4, function()
-        if NetworkMgr:isConnected() then catchUp() elseif tries > 0 then catchUpSoon(tries - 1) end
-    end)
+-- Після сну Wi-Fi з'являється не одразу, а перший запит може не пройти: пробуємо близько десяти хвилин
+local wake = 0 -- новий сон чи пробудження скасовує попередні спроби
+local function catchUpSoon()
+    wake = wake + 1
+    local mine, tries = wake, 0
+    local try
+    local function again()
+        tries = tries + 1
+        if mine == wake and tries < 45 then UIManager:scheduleIn(tries < 8 and 4 or 15, try) end
+    end
+    try = function()
+        if mine ~= wake then return end
+        if NetworkMgr:isConnected() then catchUp(false, again) else again() end
+    end
+    UIManager:scheduleIn(4, try)
 end
 
 local function start()
@@ -99,7 +111,10 @@ local function start()
     return true
 end
 
-function Wuji:onResume() catchUpSoon(6) end
+function Wuji:onResume() catchUpSoon() end
+function Wuji:onSuspend() wake = wake + 1 end
+function Wuji:onFlushSettings() Store.settings:flush() end
+function Wuji:onCloseDocument() Store.settings:flush() end
 function Wuji:onNetworkConnected() if started then catchUp() end end
 
 -- Викликає FileManager:showFiles (див. build.py), щоб файлів не було видно ні на мить
@@ -196,6 +211,7 @@ function Wuji:onReaderReady()
     local rolling = self.ui.rolling
     local turn = rolling.onGotoViewRel
     rolling.onGotoViewRel = function(this, delta)
+        Store.touch(slug)
         if delta < 0 and self.ui:getCurrentPage() == 1 then
             if number > 1 then self:openChapter(slug, number - 1, true) end
             return true
